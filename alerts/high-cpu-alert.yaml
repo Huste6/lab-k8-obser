@@ -1,0 +1,48 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: pod-high-cpu-alert
+  namespace: monitoring
+  labels:
+    prometheus: kube-prometheus
+    role: alert-rules
+spec:
+  groups:
+  - name: pod-cpu-alerts
+    interval: 30s
+    rules:
+    # Alert khi Pod CPU usage > 80%
+    - alert: HighPodCPU
+      expr: |
+        (sum(rate(container_cpu_usage_seconds_total{container!="", pod!=""}[5m])) by (namespace, pod, container) 
+        / 
+        sum(container_spec_cpu_quota{container!="", pod!=""}/container_spec_cpu_period{container!="", pod!=""}) by (namespace, pod, container)) * 100 > 21
+      for: 30s
+      labels:
+        severity: warning
+        alert_type: resource
+      annotations:
+        summary: "Pod {{ $labels.namespace }}/{{ $labels.pod }} CPU usage cao"
+        description: |
+          Pod {{ $labels.pod }} trong namespace {{ $labels.namespace }} đang sử dụng {{ $value | humanize }}% CPU.
+          Container: {{ $labels.container }}
+          Threshold: 21% (TEST MODE)
+          Cần kiểm tra ngay!
+    
+    # Alert khi Pod CPU usage > 95% (critical)
+    - alert: CriticalPodCPU
+      expr: |
+        (sum(rate(container_cpu_usage_seconds_total{container!="", pod!=""}[5m])) by (namespace, pod, container) 
+        / 
+        sum(container_spec_cpu_quota{container!="", pod!=""}/container_spec_cpu_period{container!="", pod!=""}) by (namespace, pod, container)) * 100 > 95
+      for: 1m
+      labels:
+        severity: critical
+        alert_type: resource
+      annotations:
+        summary: "🚨 CRITICAL: Pod {{ $labels.namespace }}/{{ $labels.pod }} CPU quá tải"
+        description: |
+          Pod {{ $labels.pod }} trong namespace {{ $labels.namespace }} đang sử dụng {{ $value | humanize }}% CPU!
+          Container: {{ $labels.container }}
+          Threshold: 95%
+          CẦN XỬ LÝ NGAY LẬP TỨC!

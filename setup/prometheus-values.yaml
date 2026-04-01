@@ -1,0 +1,216 @@
+# Prometheus Stack Values
+# Sử dụng với: helm install prometheus prometheus-community/kube-prometheus-stack -f prometheus-values.yaml
+
+# Prometheus configuration
+prometheus:
+  enabled: true
+  prometheusSpec:
+    # Retention time cho metrics
+    retention: 7d
+    retentionSize: "5GB"
+
+    remoteWrite:
+    - url: http://victoria-metrics-victoria-metrics-single-server-0.victoria-metrics-victoria-metrics-single-server.monitoring.svc.cluster.local:8428/api/v1/write
+      # URL format for StatefulSet with headless service (pod-name.service-name.namespace)
+      
+      # Queue configuration
+      queueConfig:
+        capacity: 10000              # Buffer capacity
+        maxShards: 50                # Parallel workers
+        minShards: 1
+        maxSamplesPerSend: 5000      # Batch size
+        batchSendDeadline: 5s        # Max wait time
+        minBackoff: 30ms             # Retry backoff
+        maxBackoff: 5s
+      
+      # Optional: Filter metrics before sending (commented out for testing)
+      # writeRelabelConfigs:
+      # # Drop Go runtime metrics (reduce cost)
+      # - sourceLabels: [__name__]
+      #   regex: 'go_.*|process_.*'
+      #   action: drop
+      # 
+      # # Only send important metrics
+      # - sourceLabels: [__name__]
+      #   regex: 'http_.*|container_.*|node_.*'
+      #   action: keep
+
+    # Resources (phù hợp với kind cluster)
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+      limits:
+        cpu: 500m
+        memory: 1Gi
+    
+    # Storage (sử dụng local-path StorageClass)
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: standard
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 5Gi
+    
+    # Scrape interval
+    scrapeInterval: 15s
+    evaluationInterval: 15s
+    
+    # ServiceMonitor selector - scrape all ServiceMonitors
+    serviceMonitorSelector: {}
+    serviceMonitorNamespaceSelector: {}
+    
+    # PodMonitor selector
+    podMonitorSelector: {}
+    podMonitorNamespaceSelector: {}
+    
+    # Enable scraping from app namespace
+    additionalScrapeConfigs: []
+
+# Grafana configuration
+grafana:
+  enabled: true
+  adminPassword: "admin123" 
+  
+  # Datasources - Prometheus, Loki, VictoriaMetrics
+  datasources:
+    datasources.yaml:
+      apiVersion: 1
+      datasources:
+      - name: Prometheus
+        type: prometheus
+        url: http://prometheus-kube-prometheus-prometheus:9090
+        access: proxy
+        isDefault: true
+      - name: Loki
+        type: loki
+        url: http://loki:3100
+        access: proxy
+        isDefault: false
+        jsonData:
+          maxLines: 1000
+      - name: VictoriaMetrics (Long-term)
+        type: prometheus
+        url: http://victoria-metrics-victoria-metrics-single-server:8428
+        access: proxy
+        isDefault: false
+        editable: true
+        jsonData:
+          timeInterval: "30s"
+
+  # Disable sidecar to avoid datasource conflicts
+  sidecar:
+    datasources:
+      enabled: false
+  
+  # Resources
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 300m
+      memory: 512Mi
+  
+  # Persistence set 2Gi để lưu dashboard và datasource config
+  persistence:
+    enabled: true
+    storageClassName: standard
+    size: 2Gi
+  
+  # Disable init container for kind compatibility
+  initChownData:
+    enabled: false
+  
+  # Service type
+  service:
+    type: ClusterIP
+    port: 80
+
+# Alertmanager
+alertmanager:
+  enabled: true
+  alertmanagerSpec:
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        cpu: 100m
+        memory: 256Mi
+  
+  # AlertManager configuration cho email notifications
+  config:
+    global:
+      resolve_timeout: 5m
+      smtp_from: 'alertmanager@kubernetes.local'
+      smtp_smarthost: 'smtp.gmail.com:587'
+      smtp_auth_username: 'quannghihai@gmail.com'
+      smtp_auth_password: 'tyld bpad dgnn bgbv'
+      smtp_require_tls: true
+    
+    route:
+      group_by: ['alertname', 'cluster', 'namespace', 'pod']
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 24h
+      receiver: 'null'
+      routes:
+      - match:
+          alertname: HighPodCPU
+        receiver: 'email-notifications'
+        group_wait: 30s
+        group_interval: 5m
+        repeat_interval: 24h
+    
+    receivers:
+    - name: 'null'
+    - name: 'email-notifications'
+      email_configs:
+      - to: 'quannghihai@gmail.com'
+        headers:
+          Subject: '🚨 [K8s Alert] {{ .GroupLabels.alertname }}'
+        html: |
+          <h2>Kubernetes Alert</h2>
+          <p><strong>Alert:</strong> {{ .GroupLabels.alertname }}</p>
+          <p><strong>Namespace:</strong> {{ .CommonLabels.namespace }}</p>
+          <p><strong>Pod:</strong> {{ .CommonLabels.pod }}</p>
+          <p><strong>Severity:</strong> {{ .CommonLabels.severity }}</p>
+          <p><strong>Description:</strong> {{ .CommonAnnotations.description }}</p>
+          <p><strong>Time:</strong> {{ .StartsAt }}</p>
+
+# Prometheus Operator - dùng để quản lý Prometheus và Alertmanager
+prometheusOperator:
+  enabled: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+
+# Node Exporter run as DaemonSet để thu thập metrics từ nodes
+nodeExporter:
+  enabled: true
+
+# Kube State Metrics  
+# metrics về K8s objects ví dụ như Pod, Deployment, Node
+kubeStateMetrics:
+  enabled: true
+
+# Disable một số components không cần thiết cho demo
+kubeApiServer:
+  enabled: false
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeProxy:
+  enabled: false
+kubeEtcd:
+  enabled: false
+
+

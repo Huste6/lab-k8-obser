@@ -1,0 +1,32 @@
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: backend-metrics
+  namespace: app
+  labels:
+    app: backend
+    release: prometheus
+spec:
+  selector:
+    matchLabels:
+      app: backend
+  endpoints:
+  - port: metrics
+    interval: 15s
+    path: /metrics
+  namespaceSelector:
+    matchNames:
+    - app
+
+# Khi tìm thấy service
+# tự động Tự động generate scrape config trong Prometheus:
+#  scrape_configs:
+#  - job_name: app/backend-metrics/0
+#    scrape_interval: 15s
+#    metrics_path: /metrics
+#    kubernetes_sd_configs:
+#      - role: endpoints
+#        namespaces:
+#          names: [app]
+# Prometheus bắt đầu scrape metrics từ backend pods mỗi 15 giây 

@@ -1,0 +1,20 @@
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: mongodb-metrics
+  namespace: app
+  labels:
+    app: mongodb
+    release: prometheus  # Label này quan trọng để Prometheus discover
+spec:
+  selector:
+    matchLabels:
+      app: mongodb
+  endpoints:
+  - port: metrics
+    interval: 15s
+    path: /metrics
+  namespaceSelector:
+    matchNames:
+    - app

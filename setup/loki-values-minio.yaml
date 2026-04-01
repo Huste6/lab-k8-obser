@@ -1,0 +1,188 @@
+# ============================================================
+# LOKI WITH MINIO S3 STORAGE
+# ============================================================
+# This configuration uses MinIO as S3-compatible object storage
+# for better scalability and production-ready setup
+# ============================================================
+
+# Loki configuration
+loki:
+  enabled: true
+  
+  # Persistence - only for boltdb-shipper index
+  # 5Gi PVC này CHỈ lưu INDEX (boltdb-shipper), không lưu logs!
+  # Logs thực tế được lưu trong MinIO (S3)
+  # INDEX giúp query nhanh (metadata về logs)
+  persistence:
+    enabled: true
+    storageClassName: standard
+    size: 5Gi
+  
+  # Resources
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 300m
+      memory: 512Mi
+  
+  # ────────────────────────────────────────────────────────
+  # LOKI CONFIG WITH S3 (MinIO)
+  # ────────────────────────────────────────────────────────
+  config:
+    auth_enabled: false
+    
+    ingester:
+      chunk_idle_period: 30s      # ⏱️  Sau 30s để flush log nhanh hơn
+      max_chunk_age: 1m           # ⏱️  Buộc flush chunk sau 1 phút bất kể kích thước
+      chunk_block_size: 262144
+      chunk_retain_period: 1m
+      max_transfer_retries: 0
+      wal:
+        enabled: true             # 📝 Bật Write-Ahead Log cho durability
+        dir: /data/loki/wal
+        flush_on_shutdown: true   # 💾 Đảm bảo flush khi shutdown
+      lifecycler:
+        ring:
+          kvstore:
+            store: inmemory
+          replication_factor: 1
+    
+    limits_config:
+      enforce_metric_name: false
+      reject_old_samples: true
+      reject_old_samples_max_age: 168h
+      max_entries_limit_per_query: 5000 # Giới hạn số log trả về mỗi query để tránh quá tải
+      ingestion_rate_mb: 10
+      ingestion_burst_size_mb: 20
+      
+    schema_config:
+      configs:
+      - from: 2020-10-24
+        store: boltdb-shipper         # Sử dụng boltdb-shipper để lưu index metadata
+        object_store: s3              # ✨ Changed to S3 storage logs
+        schema: v11
+        index:
+          prefix: index_
+          period: 24h
+    
+    server:
+      http_listen_port: 3100
+      grpc_listen_port: 9095
+    
+    # ────────────────────────────────────────────────────────
+    # S3 STORAGE CONFIGURATION (MinIO)
+    # ────────────────────────────────────────────────────────
+    storage_config:
+      boltdb_shipper:
+        active_index_directory: /data/loki/boltdb-shipper-active
+        cache_location: /data/loki/boltdb-shipper-cache
+        cache_ttl: 24h
+        shared_store: s3             # sync index metadata to S3 for durability
+      
+      aws:
+        s3: s3://admin:minio123@minio.monitoring.svc.cluster.local:9000/loki-chunks
+        s3forcepathstyle: true       # Required for MinIO
+        bucketnames: loki-chunks
+        endpoint: minio.monitoring.svc.cluster.local:9000
+        region: us-east-1            # Dummy region (MinIO doesn't care)
+        access_key_id: admin
+        secret_access_key: minio123
+        insecure: true               # No TLS for internal cluster
+        sse_encryption: false
+        http_config:
+          idle_conn_timeout: 90s
+          response_header_timeout: 0s
+          insecure_skip_verify: true
+    
+    chunk_store_config:
+      max_look_back_period: 0s
+    
+    table_manager:
+      retention_deletes_enabled: false
+      retention_period: 0s
+
+    # Nén log để giảm số lượng dữ liệu lưu trữ và truyền tải, query nhanh hơn
+    compactor:
+      working_directory: /data/loki/boltdb-shipper-compactor
+      shared_store: s3               # ✨ Changed to S3
+
+# ────────────────────────────────────────────────────────
+# PROMTAIL CONFIGURATION - Log Collector
+# promtail là daemonSet. Mỗi node có 1 promtail pod để thu thập logs từ các pod trên node đó
+# ────────────────────────────────────────────────────────
+promtail:
+  enabled: true
+  
+  # Resources
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 200m
+      memory: 256Mi
+  
+  # Promtail config
+  config:
+    serverPort: 3101
+    
+    clients:
+      - url: http://{{ .Release.Name }}:3100/loki/api/v1/push
+    
+    positions:
+      filename: /run/promtail/positions.yaml
+    
+    scrapeConfigs:
+    # Scrape all pods in all namespaces
+    - job_name: kubernetes-pods
+      pipeline_stages:
+        - cri: {}
+      kubernetes_sd_configs:
+      - role: pod
+      relabel_configs:
+      # Add namespace label
+      - source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace
+      # Add pod name label
+      - source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+      # Add container name label
+      - source_labels: [__meta_kubernetes_pod_container_name]
+        target_label: container
+      # Add app label
+      - source_labels: [__meta_kubernetes_pod_label_app]
+        target_label: app
+      # Drop empty app labels
+      - action: labeldrop
+        regex: app
+        replacement:  ""
+
+# ────────────────────────────────────────────────────────
+# FLUENT-BIT (Optional - alternative to Promtail)
+# ────────────────────────────────────────────────────────
+fluent-bit:
+  enabled: false
+  
+grafana:
+  enabled: false
+  # Grafana is managed by Prometheus stack
+
+# ────────────────────────────────────────────────────────
+# PROMETHEUS (Disabled - using kube-prometheus-stack)
+# ────────────────────────────────────────────────────────
+prometheus:
+  enabled: false
+
+# ────────────────────────────────────────────────────────
+# FILEBEAT (Disabled)
+# ────────────────────────────────────────────────────────
+filebeat:
+  enabled: false
+
+# ────────────────────────────────────────────────────────
+# LOGSTASH (Disabled)
+# ────────────────────────────────────────────────────────
+logstash:
+  enabled: false

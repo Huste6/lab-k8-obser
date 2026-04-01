@@ -1,0 +1,85 @@
+# ============================================================
+# MINIO SINGLE MODE CONFIGURATION
+# ============================================================
+
+# ────────────────────────────────────────────────────────
+# DEPLOYMENT MODE
+# ────────────────────────────────────────────────────────
+mode: standalone              # Single instance
+
+# ────────────────────────────────────────────────────────
+# REPLICAS (1 for standalone)
+# ────────────────────────────────────────────────────────
+replicas: 1
+
+# ────────────────────────────────────────────────────────
+# PERSISTENCE lưu trữ dữ liệu bền vững, quan trọng, lưu trữ 50GB
+# ────────────────────────────────────────────────────────
+persistence:
+  enabled: true
+  storageClass: "standard"    # Your StorageClass name
+  accessMode: ReadWriteOnce
+  size: 50Gi                  # Storage size
+  # Increase for production: 100Gi, 200Gi, etc.
+
+# ────────────────────────────────────────────────────────
+# RESOURCES
+# ────────────────────────────────────────────────────────
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: 1000m
+    memory: 2Gi
+
+# ────────────────────────────────────────────────────────
+# CREDENTIALS
+# ────────────────────────────────────────────────────────
+rootUser: admin               # Access Key
+rootPassword: minio123        # Secret Key
+# ⚠️ CHANGE IN PRODUCTION!
+
+# ────────────────────────────────────────────────────────
+# BUCKETS (Auto-create)
+# ────────────────────────────────────────────────────────
+buckets:
+  # For Loki chunks
+  - name: loki-chunks
+    policy: none
+    purge: false
+  
+  # For Loki ruler - used for alerting and recording rules
+  - name: loki-ruler
+    policy: none
+    purge: false
+
+# ────────────────────────────────────────────────────────
+# SERVICE set ClusterIp để chỉ trong cluster mới truy cập được
+# ────────────────────────────────────────────────────────
+service:
+  type: ClusterIP             # Internal only
+  port: 9000                  # S3 API port
+
+# ────────────────────────────────────────────────────────
+# CONSOLE (MinIO Web UI) set ClusterIp để chỉ trong cluster mới truy cập được
+# ────────────────────────────────────────────────────────
+consoleService:
+  type: ClusterIP
+  port: 9001                  # Console UI port
+
+# ────────────────────────────────────────────────────────
+# INGRESS (Optional - for external access)
+# ────────────────────────────────────────────────────────
+ingress:
+  enabled: false
+  # Enable if you want external access:
+  # enabled: true
+  # hosts:
+  #   - minio.example.com
+
+consoleIngress:
+  enabled: false
+  # enabled: true
+  # hosts:
+  #   - minio-console.example.com
